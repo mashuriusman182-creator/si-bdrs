@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { doc, serverTimestamp, updateDoc, writeBatch } from 'firebase/firestore';
+import { doc, runTransaction, serverTimestamp } from 'firebase/firestore';
 import { TableRowLimitBar, useTablePagination } from './TableRowLimitControl';
 import {
   AlertTriangle,
@@ -48,6 +48,8 @@ import { RequestSummaryPreviewModal } from './RequestSummaryPreviewModal';
 import { DateInput } from './DateInput';
 import { CancelBloodModal, type CancelBloodTarget } from './CancelBloodModal';
 import { LabAttachmentModal } from './LabAttachmentModal';
+
+class CrossmatchConflictError extends Error {}
 
 interface CrossmatchViewProps {
   crossmatches: CrossmatchRecord[];
@@ -110,12 +112,15 @@ export function CrossmatchView({
     for (const req of requests) {
       const linked = crossmatches.filter((x) => x.requestId === req.id);
       const activeMatched = linked.filter((x) => x.hasil === 'cocok');
-      const reservedCount = activeMatched.filter(
-        (x) => bagMap.get(x.bagId)?.status === 'reserved'
-      ).length;
-      const issuedCount = issues.filter(
-        (i) => i.requestId === req.id && bagMap.get(i.bagId)?.status === 'keluar'
-      ).length;
+      const reservedCount = activeMatched.filter((x) => {
+        const bag = bagMap.get(x.bagId);
+        return bag?.status === 'reserved' && bag.reservedRequestId === req.id;
+      }).length;
+      const issuedCount = issues.filter((i) => {
+        if (i.requestId !== req.id) return false;
+        const bag = bagMap.get(i.bagId);
+        return bag?.status === 'keluar' && bag.issuedIssueId === i.id;
+      }).length;
       map.set(req.id, {
         linkedCrosses: linked,
         activeMatchedCount: activeMatched.length,
@@ -153,7 +158,9 @@ export function CrossmatchView({
   const [pemeriksa, setPemeriksa] = useState(staffName);
   const [verifikator, setVerifikator] = useState('');
   const [catatan, setCatatan] = useState('');
-  const [mismatchConfirmed, setMismatchConfirmed] = useState(false);
+  // Confirmation is tied to the exact bag + patient group it was given for, so it
+  // automatically invalidates when either changes (and survives unrelated data refreshes).
+  const [mismatchConfirmedKey, setMismatchConfirmedKey] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -218,47 +225,25 @@ export function CrossmatchView({
     );
   }, [selectedBag, golPasien, rhPasien, configMap]);
 
+  const mismatchKey = `${bagId}|${golPasien}|${rhPasien}`;
+  const mismatchConfirmed = mismatchConfirmedKey === mismatchKey;
+  const mismatchSeverity = mismatchInfo?.severity;
+
   useEffect(() => {
     if (editingXm) return;
-    setMismatchConfirmed(false);
     if (bagId && !eligibleBags.some((b) => b.id === bagId)) {
       setBagId('');
     }
-  }, [editingXm, bagId, eligibleBags, golPasien, rhPasien]);
+  }, [editingXm, bagId, eligibleBags]);
 
   useEffect(() => {
-    if (preselectedRequestId && canEdit) {
-      const req = activeRequests.find((r) => r.id === preselectedRequestId);
-      if (req) {
-        setEditingXm(null);
-        setRequestId(req.id);
-        setGolPasien(req.golonganDarah === 'BELUM' ? 'O' : req.golonganDarah);
-        setRhPasien(req.rhesus === 'BELUM' ? '+' : req.rhesus);
-        setTanggalLahirPasien(req.tanggalLahirPasien || '');
-        setNomorFormulir(req.nomorFormulir || '');
-        setIncludeCompatibleGroups(false);
-        setBagId('');
-        setMayor('-');
-        setMinor('-');
-        setAutokontrol('-');
-        setDctIat('-');
-        setHasil('cocok');
-        const now = nowTimeHHMM();
-        setTanggalUji(todayIsoDate());
-        setJamMulaiCross(now);
-        setJamSelesaiCross(now);
-        setPemeriksa(staffName);
-        setVerifikator('');
-        setCatatan('');
-        setMismatchConfirmed(false);
-        setErrorMsg(null);
-        setSuccessMsg(null);
-        setSessionSavedCount(0);
-        setModalOpen(true);
-      }
-      onClearPreselect();
-    }
-  }, [preselectedRequestId, activeRequests, canEdit, staffName, onClearPreselect]);
+    if (!preselectedRequestId || !canEdit) return;
+    // Wait for requests to load instead of silently dropping the preselection.
+    if (requests.length === 0) return;
+    const req = activeRequests.find((r) => r.id === preselectedRequestId);
+    if (req) openNewModal(req);
+    onClearPreselect();
+  }, [preselectedRequestId, requests.length, activeRequests, canEdit, onClearPreselect]);
 
   useEffect(() => {
     if (editingXm) return;
@@ -266,21 +251,20 @@ export function CrossmatchView({
       setHasil('tidak_cocok');
     } else if (dctIat !== '-' || skriningAntibodi === 'positif') {
       setHasil('konfirmasi');
-    } else if (mismatchInfo?.severity === 'critical') {
+    } else if (mismatchSeverity === 'critical') {
       setHasil('tidak_cocok');
     } else {
       setHasil('cocok');
     }
-  }, [editingXm, mayor, minor, autokontrol, dctIat, skriningAntibodi, mismatchInfo]);
+  }, [editingXm, mayor, minor, autokontrol, dctIat, skriningAntibodi, mismatchSeverity]);
 
-  const openModal = () => {
-    const first = activeRequests[0];
+  const openNewModal = (req: BloodRequest | undefined) => {
     setEditingXm(null);
-    setRequestId(first?.id || '');
-    setGolPasien(first && first.golonganDarah !== 'BELUM' ? first.golonganDarah : 'O');
-    setRhPasien(first && first.rhesus !== 'BELUM' ? first.rhesus : '+');
-    setTanggalLahirPasien(first?.tanggalLahirPasien || '');
-    setNomorFormulir(first?.nomorFormulir || '');
+    setRequestId(req?.id || '');
+    setGolPasien(req && req.golonganDarah !== 'BELUM' ? req.golonganDarah : 'O');
+    setRhPasien(req && req.rhesus !== 'BELUM' ? req.rhesus : '+');
+    setTanggalLahirPasien(req?.tanggalLahirPasien || '');
+    setNomorFormulir(req?.nomorFormulir || '');
     setIncludeCompatibleGroups(false);
     setBagId('');
     setMetode('gel_test');
@@ -297,12 +281,14 @@ export function CrossmatchView({
     setPemeriksa(staffName);
     setVerifikator('');
     setCatatan('');
-    setMismatchConfirmed(false);
+    setMismatchConfirmedKey(null);
     setErrorMsg(null);
     setSuccessMsg(null);
     setSessionSavedCount(0);
     setModalOpen(true);
   };
+
+  const openModal = () => openNewModal(activeRequests[0]);
 
   const openEditModal = (xm: CrossmatchRecord) => {
     const req = reqMap.get(xm.requestId);
@@ -327,7 +313,7 @@ export function CrossmatchView({
     setPemeriksa(xm.pemeriksa);
     setVerifikator(xm.verifikator || '');
     setCatatan(xm.catatan || '');
-    setMismatchConfirmed(true);
+    setMismatchConfirmedKey(`${xm.bagId}|${xm.golPasien}|${xm.rhPasien}`);
     setErrorMsg(null);
     setSuccessMsg(null);
     setSessionSavedCount(0);
@@ -337,33 +323,118 @@ export function CrossmatchView({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (editingXm) {
+      if (mismatchInfo?.severity === 'critical' && hasil === 'cocok' && !mismatchConfirmed) {
+        setErrorMsg(
+          'Golongan darah/Rhesus donor dan pasien tidak cocok. Centang konfirmasi verifikasi terlebih dahulu atau ubah kesimpulan.'
+        );
+        return;
+      }
       setSaving(true);
       setErrorMsg(null);
+      const xm = editingXm;
+      const xmRef = doc(db, 'crossmatches', xm.id);
+      const bagRef = doc(db, 'blood_bags', xm.bagId);
+      const reqRef = doc(db, 'blood_requests', xm.requestId);
+      const wasCocok = xm.hasil === 'cocok';
+      const nowCocok = hasil === 'cocok';
+      const thisBagCounted =
+        wasCocok &&
+        bagMap.get(xm.bagId)?.status === 'reserved' &&
+        bagMap.get(xm.bagId)?.reservedRequestId === xm.requestId;
+      const otherReservedCount = Math.max(
+        0,
+        (fulfillmentByReqId.get(xm.requestId)?.reservedCount || 0) - (thisBagCounted ? 1 : 0)
+      );
       try {
-        await updateDoc(doc(db, 'crossmatches', editingXm.id), {
-          tanggalLahirPasien: clampStr(tanggalLahirPasien, 32),
-          nomorFormulir: clampStr(nomorFormulir, 64),
-          golPasien,
-          rhPasien,
-          metode,
-          skriningAntibodi,
-          mayor,
-          minor,
-          autokontrol,
-          dctIat,
-          hasil,
-          pemeriksa: clampStr(pemeriksa || staffName, 100),
-          verifikator: clampStr(verifikator, 100),
-          tanggalUji: clampStr(tanggalUji || todayIsoDate(), 32),
-          jamMulaiCross: clampStr(jamMulaiCross, 16),
-          jamSelesaiCross: clampStr(jamSelesaiCross, 16),
-          catatan: clampStr(catatan, 500),
-          updatedAt: serverTimestamp(),
+        await runTransaction(db, async (tx) => {
+          const bagSnap = await tx.get(bagRef);
+          const reqSnap = await tx.get(reqRef);
+          const bag = bagSnap.exists() ? (bagSnap.data() as Omit<BloodBag, 'id'>) : null;
+          const reqData = reqSnap.exists() ? (reqSnap.data() as Omit<BloodRequest, 'id'>) : null;
+          const requestOpen =
+            !!reqData && reqData.status !== 'terdistribusi' && reqData.status !== 'batal';
+
+          if (wasCocok !== nowCocok) {
+            if (!bag) {
+              throw new CrossmatchConflictError(
+                `Kantong ${xm.nomorKantong} tidak ditemukan, kesimpulan tidak dapat diubah.`
+              );
+            }
+            if (wasCocok) {
+              if (bag.status === 'keluar') {
+                throw new CrossmatchConflictError(
+                  `Kantong ${xm.nomorKantong} sudah dikeluarkan. Gunakan menu pembatalan pengeluaran untuk mengubah hasil.`
+                );
+              }
+              if (bag.status === 'reserved' && bag.reservedRequestId === xm.requestId) {
+                tx.update(bagRef, {
+                  status: 'tersedia',
+                  reservedRequestId: '',
+                  reservedPasien: '',
+                  catatan: clampStr(
+                    `Dikembalikan ke stok: hasil crossmatch ${xm.nomorCrossmatch} diubah menjadi ${crossmatchResultMeta(hasil).label}`,
+                    500
+                  ),
+                  updatedAt: serverTimestamp(),
+                });
+              }
+              if (requestOpen) {
+                tx.update(reqRef, {
+                  status: otherReservedCount > 0 ? 'siap_diambil' : 'proses_crossmatch',
+                  updatedAt: serverTimestamp(),
+                });
+              }
+            } else {
+              if (!requestOpen) {
+                throw new CrossmatchConflictError(
+                  'Permintaan sudah terdistribusi/batal sehingga kantong tidak dapat dipesan.'
+                );
+              }
+              if (bag.status !== 'tersedia' || bag.hasilImltd !== 'non_reaktif') {
+                throw new CrossmatchConflictError(
+                  `Kantong ${xm.nomorKantong} sudah tidak tersedia (status: ${bag.status}), tidak dapat diubah menjadi Cocok.`
+                );
+              }
+              tx.update(bagRef, {
+                status: 'reserved',
+                reservedRequestId: xm.requestId,
+                reservedPasien: clampStr(xm.namaPasien, 120),
+                catatan: clampStr(`Terpesan hasil crossmatch cocok (${xm.noRm})`, 500),
+                updatedAt: serverTimestamp(),
+              });
+              tx.update(reqRef, { status: 'siap_diambil', updatedAt: serverTimestamp() });
+            }
+          }
+
+          tx.update(xmRef, {
+            tanggalLahirPasien: clampStr(tanggalLahirPasien, 32),
+            nomorFormulir: clampStr(nomorFormulir, 64),
+            golPasien,
+            rhPasien,
+            metode,
+            skriningAntibodi,
+            mayor,
+            minor,
+            autokontrol,
+            dctIat,
+            hasil,
+            pemeriksa: clampStr(pemeriksa || staffName, 100),
+            verifikator: clampStr(verifikator, 100),
+            tanggalUji: clampStr(tanggalUji || todayIsoDate(), 32),
+            jamMulaiCross: clampStr(jamMulaiCross, 16),
+            jamSelesaiCross: clampStr(jamSelesaiCross, 16),
+            catatan: clampStr(catatan, 500),
+            updatedAt: serverTimestamp(),
+          });
         });
         setModalOpen(false);
         setEditingXm(null);
         await onRefresh();
       } catch (err) {
+        if (err instanceof CrossmatchConflictError) {
+          setErrorMsg(err.message);
+          return;
+        }
         try {
           handleFirestoreError(err, OperationType.UPDATE, `crossmatches/${editingXm.id}`);
         } catch (wrapped) {
@@ -394,62 +465,74 @@ export function CrossmatchView({
       ? `[Beda Golongan: Pasien ${golPasien}${rhPasien} / Donor ${selectedBag.golonganDarah}${selectedBag.rhesus}] `
       : '';
     try {
-      const batch = writeBatch(db);
-      batch.set(doc(db, 'crossmatches', crossmatchId), {
-        nomorCrossmatch: generateRefNumber('XM'),
-        requestId: selectedRequest.id,
-        nomorPermintaan: clampStr(selectedRequest.nomorPermintaan, 64),
-        namaPasien: clampStr(selectedRequest.namaPasien, 120),
-        noRm: clampStr(selectedRequest.noRm, 40),
-        tanggalLahirPasien: clampStr(tanggalLahirPasien, 32),
-        nomorFormulir: clampStr(nomorFormulir, 64),
-        bagId: selectedBag.id,
-        nomorKantong: clampStr(selectedBag.nomorKantong, 64),
-        komponen: selectedBag.komponen,
-        golPasien,
-        rhPasien,
-        golDonor: selectedBag.golonganDarah,
-        rhDonor: selectedBag.rhesus,
-        metode,
-        skriningAntibodi,
-        mayor,
-        minor,
-        autokontrol,
-        dctIat,
-        hasil,
-        pemeriksa: clampStr(pemeriksa || staffName, 100),
-        verifikator: clampStr(verifikator, 100),
-        tanggalUji: clampStr(tanggalUji || todayIsoDate(), 32),
-        jamMulaiCross: clampStr(jamMulaiCross, 16),
-        jamSelesaiCross: clampStr(jamSelesaiCross, 16),
-        catatan: clampStr(`${mismatchPrefix}${catatan}`, 500),
-        createdBy: uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      const bagRef = doc(db, 'blood_bags', selectedBag.id);
+      const reqRef = doc(db, 'blood_requests', selectedRequest.id);
+      await runTransaction(db, async (tx) => {
+        if (hasil === 'cocok') {
+          const bagSnap = await tx.get(bagRef);
+          const bag = bagSnap.exists() ? (bagSnap.data() as Omit<BloodBag, 'id'>) : null;
+          if (!bag || bag.status !== 'tersedia' || bag.hasilImltd !== 'non_reaktif') {
+            throw new CrossmatchConflictError(
+              `Kantong ${selectedBag.nomorKantong} sudah tidak tersedia (mungkin baru dipesan petugas lain). Pilih kantong lain.`
+            );
+          }
+        }
+        tx.set(doc(db, 'crossmatches', crossmatchId), {
+          nomorCrossmatch: generateRefNumber('XM'),
+          requestId: selectedRequest.id,
+          nomorPermintaan: clampStr(selectedRequest.nomorPermintaan, 64),
+          namaPasien: clampStr(selectedRequest.namaPasien, 120),
+          noRm: clampStr(selectedRequest.noRm, 40),
+          tanggalLahirPasien: clampStr(tanggalLahirPasien, 32),
+          nomorFormulir: clampStr(nomorFormulir, 64),
+          bagId: selectedBag.id,
+          nomorKantong: clampStr(selectedBag.nomorKantong, 64),
+          komponen: selectedBag.komponen,
+          golPasien,
+          rhPasien,
+          golDonor: selectedBag.golonganDarah,
+          rhDonor: selectedBag.rhesus,
+          metode,
+          skriningAntibodi,
+          mayor,
+          minor,
+          autokontrol,
+          dctIat,
+          hasil,
+          pemeriksa: clampStr(pemeriksa || staffName, 100),
+          verifikator: clampStr(verifikator, 100),
+          tanggalUji: clampStr(tanggalUji || todayIsoDate(), 32),
+          jamMulaiCross: clampStr(jamMulaiCross, 16),
+          jamSelesaiCross: clampStr(jamSelesaiCross, 16),
+          catatan: clampStr(`${mismatchPrefix}${catatan}`, 500),
+          createdBy: uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
 
-      if (hasil === 'cocok') {
-        batch.update(doc(db, 'blood_bags', selectedBag.id), {
-          status: 'reserved',
-          reservedRequestId: selectedRequest.id,
-          reservedPasien: clampStr(selectedRequest.namaPasien, 120),
-          catatan: clampStr(`Terpesan hasil crossmatch cocok (${selectedRequest.noRm})`, 500),
-          updatedAt: serverTimestamp(),
-        });
-        batch.update(doc(db, 'blood_requests', selectedRequest.id), {
-          golonganDarah: golPasien,
-          rhesus: rhPasien,
-          status: 'siap_diambil',
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        batch.update(doc(db, 'blood_requests', selectedRequest.id), {
-          golonganDarah: golPasien,
-          rhesus: rhPasien,
-          status: 'proses_crossmatch',
-          updatedAt: serverTimestamp(),
-        });
-      }
+        if (hasil === 'cocok') {
+          tx.update(bagRef, {
+            status: 'reserved',
+            reservedRequestId: selectedRequest.id,
+            reservedPasien: clampStr(selectedRequest.namaPasien, 120),
+            catatan: clampStr(`Terpesan hasil crossmatch cocok (${selectedRequest.noRm})`, 500),
+            updatedAt: serverTimestamp(),
+          });
+          tx.update(reqRef, {
+            golonganDarah: golPasien,
+            rhesus: rhPasien,
+            status: 'siap_diambil',
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          tx.update(reqRef, {
+            golonganDarah: golPasien,
+            rhesus: rhPasien,
+            status: 'proses_crossmatch',
+            updatedAt: serverTimestamp(),
+          });
+        }
+      });
 
       const prevStats = fulfillmentByReqId.get(selectedRequest.id);
       const prevFulfilledCount = (prevStats?.issuedCount || 0) + (prevStats?.reservedCount || 0);
@@ -457,7 +540,6 @@ export function CrossmatchView({
       const remainingAfterSave = Math.max(0, selectedRequest.jumlahDiminta - nextFulfilledCount);
       const savedBagLabel = `${selectedBag.nomorKantong} (${selectedBag.golonganDarah}${selectedBag.rhesus})`;
 
-      await batch.commit();
       await onRefresh();
 
       if (selectedRequest.jumlahDiminta > 1 && remainingAfterSave > 0) {
@@ -469,7 +551,7 @@ export function CrossmatchView({
         setDctIat('-');
         setHasil('cocok');
         setCatatan('');
-        setMismatchConfirmed(false);
+        setMismatchConfirmedKey(null);
         setSuccessMsg(
           hasil === 'cocok'
             ? `Kantong ${savedBagLabel} tersimpan (${nextFulfilledCount}/${selectedRequest.jumlahDiminta}). Silakan lanjut input kantong berikutnya (sisa ${remainingAfterSave} kantong).`
@@ -482,6 +564,10 @@ export function CrossmatchView({
         setModalOpen(false);
       }
     } catch (err) {
+      if (err instanceof CrossmatchConflictError) {
+        setErrorMsg(err.message);
+        return;
+      }
       try {
         handleFirestoreError(err, OperationType.WRITE, 'crossmatches');
       } catch (wrapped) {
@@ -1219,7 +1305,7 @@ export function CrossmatchView({
                       <input
                         type="checkbox"
                         checked={mismatchConfirmed}
-                        onChange={(e) => setMismatchConfirmed(e.target.checked)}
+                        onChange={(e) => setMismatchConfirmedKey(e.target.checked ? mismatchKey : null)}
                         className="mt-0.5 accent-red-700"
                       />
                       <span className="font-medium">
