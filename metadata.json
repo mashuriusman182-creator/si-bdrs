@@ -1,0 +1,8 @@
+{
+  "name": "Bank Darah RS Tiara Bekasi",
+  "description": "Sistem database dan manajemen Unit Transfusi Darah Rumah Sakit (UTDRS) meliputi penerimaan PMI, permintaan ruangan, crossmatch, pengeluaran darah, dan pemantauan stok.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

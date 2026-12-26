@@ -1,0 +1,895 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Global Reusable Primitives ----
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() &&
+        'email_verified' in request.auth.token &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function hasAuthEmail() {
+      return isSignedIn() &&
+        'email' in request.auth.token &&
+        request.auth.token.email is string;
+    }
+
+    function isAdmin() {
+      return (isVerified() && hasAuthEmail() && request.auth.token.email.lower() == 'bankdarah.rstarakan@gmail.com') || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/staff/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.role in ['super_admin', 'admin']
+      );
+    }
+
+    function isStaff() {
+      return isAdmin() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/staff/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.role in ['super_admin', 'admin', 'analis', 'petugas']
+      );
+    }
+
+    function isValidDateString(s) {
+      return s is string && s.size() >= 8 && s.size() <= 32;
+    }
+
+    function isValidTimeString(s) {
+      return s is string && s.size() <= 16;
+    }
+
+    function isValidComponent(c) {
+      return c in ['WB', 'PRC', 'PRC_LEUKO', 'PCLR', 'TC', 'TC_APHERESIS', 'TC_POOL', 'FFP', 'CRYO', 'WE'];
+    }
+
+    function isValidAbo(g) {
+      return g in ['A', 'B', 'AB', 'O'];
+    }
+
+    function isValidRh(r) {
+      return r in ['+', '-'];
+    }
+
+    function isValidAgglutination(v) {
+      return v in ['-', '+1', '+2', '+3', '+4'];
+    }
+
+    // ---- Validation Blueprints (Anti-Update-Gap) ----
+    function isValidStaffProfile(data) {
+      return data.uid is string && isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        (!('username' in data) || (data.username is string && data.username.size() <= 40)) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.role in ['super_admin', 'admin', 'analis', 'petugas', 'viewer'] &&
+        data.unit is string && data.unit.size() <= 80 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAuthSetup(data) {
+      return data.claimed is bool && data.claimed == true &&
+        data.adminUid is string && isValidId(data.adminUid) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPmiReceipt(data) {
+      return data.nomorBast is string && data.nomorBast.size() >= 1 && data.nomorBast.size() <= 64 &&
+        data.asalPmi is string && data.asalPmi.size() >= 1 && data.asalPmi.size() <= 120 &&
+        isValidDateString(data.tanggalTerima) &&
+        (!('shift' in data) || data.shift in ['pagi', 'sore', 'malam']) &&
+        (!('kodePermintaanPmi' in data) || (data.kodePermintaanPmi is string && data.kodePermintaanPmi.size() <= 64)) &&
+        data.suhuCoolbox is number && data.suhuCoolbox >= -40 && data.suhuCoolbox <= 40 &&
+        data.petugasPengirim is string && data.petugasPengirim.size() >= 1 && data.petugasPengirim.size() <= 100 &&
+        data.petugasPenerima is string && data.petugasPenerima.size() >= 1 && data.petugasPenerima.size() <= 100 &&
+        data.jumlahKantong is int && data.jumlahKantong >= 0 && data.jumlahKantong <= 500 &&
+        (!('status' in data) || data.status in ['aktif', 'dibatalkan']) &&
+        data.catatan is string && data.catatan.size() <= 500 &&
+        data.createdBy is string && isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBloodBag(data) {
+      return data.nomorKantong is string && data.nomorKantong.size() >= 1 && data.nomorKantong.size() <= 64 &&
+        data.receiptId is string && isValidId(data.receiptId) &&
+        data.asalPmi is string && data.asalPmi.size() >= 1 && data.asalPmi.size() <= 120 &&
+        isValidComponent(data.komponen) &&
+        isValidAbo(data.golonganDarah) &&
+        isValidRh(data.rhesus) &&
+        data.volumeMl is int && data.volumeMl >= 10 && data.volumeMl <= 1000 &&
+        isValidDateString(data.tanggalAftap) &&
+        isValidDateString(data.tanggalExpired) &&
+        data.hasilImltd in ['non_reaktif', 'reaktif'] &&
+        data.status in ['tersedia', 'karantina', 'reserved', 'keluar', 'kedaluwarsa', 'musnah', 'retur_pmi'] &&
+        data.lokasiSimpan is string && data.lokasiSimpan.size() <= 80 &&
+        data.reservedRequestId is string && data.reservedRequestId.size() <= 128 &&
+        data.reservedPasien is string && data.reservedPasien.size() <= 120 &&
+        data.issuedIssueId is string && data.issuedIssueId.size() <= 128 &&
+        data.catatan is string && data.catatan.size() <= 500 &&
+        data.createdBy is string && isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBloodRequest(data) {
+      return data.nomorPermintaan is string && data.nomorPermintaan.size() >= 1 && data.nomorPermintaan.size() <= 64 &&
+        data.ruangan is string && data.ruangan.size() >= 1 && data.ruangan.size() <= 80 &&
+        data.dokterPeminta is string && data.dokterPeminta.size() >= 1 && data.dokterPeminta.size() <= 100 &&
+        data.namaPasien is string && data.namaPasien.size() >= 1 && data.namaPasien.size() <= 120 &&
+        data.noRm is string && data.noRm.size() >= 1 && data.noRm.size() <= 40 &&
+        data.jenisKelamin in ['L', 'P'] &&
+        (!('tanggalLahirPasien' in data) || (data.tanggalLahirPasien is string && data.tanggalLahirPasien.size() <= 32)) &&
+        (!('nomorFormulir' in data) || (data.nomorFormulir is string && data.nomorFormulir.size() <= 64)) &&
+        (!('jaminan' in data) || data.jaminan in ['Umum', 'BPJS', 'ASURANSI', 'JAMKESDA', 'JASARAHARJA']) &&
+        (!('jenisPermintaan' in data) || data.jenisPermintaan in ['permintaan_darah', 'coombs_tes']) &&
+        data.umurTahun is int && data.umurTahun >= 0 && data.umurTahun <= 150 &&
+        data.diagnosis is string && data.diagnosis.size() <= 200 &&
+        data.kadarHb is number && data.kadarHb >= 0 && data.kadarHb <= 30 &&
+        data.golonganDarah in ['A', 'B', 'AB', 'O', 'BELUM'] &&
+        data.rhesus in ['+', '-', 'BELUM'] &&
+        isValidComponent(data.komponen) &&
+        data.jumlahDiminta is int && data.jumlahDiminta >= 1 && data.jumlahDiminta <= 50 &&
+        data.jumlahTerpenuhi is int && data.jumlahTerpenuhi >= 0 && data.jumlahTerpenuhi <= data.jumlahDiminta &&
+        data.sifat in ['cito', 'urgent', 'rutin'] &&
+        data.status in ['menunggu', 'proses_crossmatch', 'siap_diambil', 'terdistribusi', 'batal'] &&
+        isValidDateString(data.tanggalPermintaan) &&
+        (!('jamPermintaan' in data) || isValidTimeString(data.jamPermintaan)) &&
+        data.catatan is string && data.catatan.size() <= 500 &&
+        data.createdBy is string && isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCrossmatch(data) {
+      return data.nomorCrossmatch is string && data.nomorCrossmatch.size() >= 1 && data.nomorCrossmatch.size() <= 64 &&
+        data.requestId is string && isValidId(data.requestId) &&
+        data.nomorPermintaan is string && data.nomorPermintaan.size() >= 1 && data.nomorPermintaan.size() <= 64 &&
+        data.namaPasien is string && data.namaPasien.size() >= 1 && data.namaPasien.size() <= 120 &&
+        data.noRm is string && data.noRm.size() >= 1 && data.noRm.size() <= 40 &&
+        (!('tanggalLahirPasien' in data) || (data.tanggalLahirPasien is string && data.tanggalLahirPasien.size() <= 32)) &&
+        (!('nomorFormulir' in data) || (data.nomorFormulir is string && data.nomorFormulir.size() <= 64)) &&
+        data.bagId is string && isValidId(data.bagId) &&
+        data.nomorKantong is string && data.nomorKantong.size() >= 1 && data.nomorKantong.size() <= 64 &&
+        isValidComponent(data.komponen) &&
+        isValidAbo(data.golPasien) &&
+        isValidRh(data.rhPasien) &&
+        isValidAbo(data.golDonor) &&
+        isValidRh(data.rhDonor) &&
+        data.metode in ['gel_test', 'tube_test'] &&
+        data.skriningAntibodi in ['negatif', 'positif', 'belum'] &&
+        isValidAgglutination(data.mayor) &&
+        isValidAgglutination(data.minor) &&
+        isValidAgglutination(data.autokontrol) &&
+        isValidAgglutination(data.dctIat) &&
+        data.hasil in ['cocok', 'tidak_cocok', 'konfirmasi', 'dibatalkan'] &&
+        data.pemeriksa is string && data.pemeriksa.size() >= 1 && data.pemeriksa.size() <= 100 &&
+        data.verifikator is string && data.verifikator.size() <= 100 &&
+        isValidDateString(data.tanggalUji) &&
+        (!('jamMulaiCross' in data) || isValidTimeString(data.jamMulaiCross)) &&
+        (!('jamSelesaiCross' in data) || isValidTimeString(data.jamSelesaiCross)) &&
+        (!('tanggalBatal' in data) || (data.tanggalBatal is string && data.tanggalBatal.size() <= 32)) &&
+        (!('jamBatal' in data) || isValidTimeString(data.jamBatal)) &&
+        (!('dibatalkanOleh' in data) || (data.dibatalkanOleh is string && data.dibatalkanOleh.size() <= 100)) &&
+        (!('alasanBatal' in data) || (data.alasanBatal is string && data.alasanBatal.size() <= 300)) &&
+        data.catatan is string && data.catatan.size() <= 500 &&
+        data.createdBy is string && isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBloodIssue(data) {
+      return data.nomorPengeluaran is string && data.nomorPengeluaran.size() >= 1 && data.nomorPengeluaran.size() <= 64 &&
+        data.requestId is string && isValidId(data.requestId) &&
+        data.nomorPermintaan is string && data.nomorPermintaan.size() >= 1 && data.nomorPermintaan.size() <= 64 &&
+        data.crossmatchId is string && isValidId(data.crossmatchId) &&
+        data.bagId is string && isValidId(data.bagId) &&
+        data.nomorKantong is string && data.nomorKantong.size() >= 1 && data.nomorKantong.size() <= 64 &&
+        isValidComponent(data.komponen) &&
+        isValidAbo(data.golonganDarah) &&
+        isValidRh(data.rhesus) &&
+        data.namaPasien is string && data.namaPasien.size() >= 1 && data.namaPasien.size() <= 120 &&
+        data.noRm is string && data.noRm.size() >= 1 && data.noRm.size() <= 40 &&
+        (!('tanggalLahirPasien' in data) || (data.tanggalLahirPasien is string && data.tanggalLahirPasien.size() <= 32)) &&
+        (!('nomorFormulir' in data) || (data.nomorFormulir is string && data.nomorFormulir.size() <= 64)) &&
+        data.ruanganTujuan is string && data.ruanganTujuan.size() >= 1 && data.ruanganTujuan.size() <= 80 &&
+        data.pengambil is string && data.pengambil.size() >= 1 && data.pengambil.size() <= 100 &&
+        data.suhuTransport is number && data.suhuTransport >= -40 && data.suhuTransport <= 40 &&
+        data.kondisiVisual in ['baik', 'tidak_layak'] &&
+        data.petugasPengeluaran is string && data.petugasPengeluaran.size() >= 1 && data.petugasPengeluaran.size() <= 100 &&
+        isValidDateString(data.tanggalKeluar) &&
+        (!('jamKeluar' in data) || isValidTimeString(data.jamKeluar)) &&
+        data.catatan is string && data.catatan.size() <= 500 &&
+        data.createdBy is string && isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidColdStorageLog(data) {
+      return data.namaAlat is string && data.namaAlat.size() >= 1 && data.namaAlat.size() <= 80 &&
+        data.jenisAlat in ['blood_bank_refrigerator', 'freezer_ffp', 'platelet_agitator', 'coolbox'] &&
+        data.suhuC is number && data.suhuC >= -60 && data.suhuC <= 50 &&
+        data.statusSuhu in ['normal', 'peringatan', 'kritis'] &&
+        data.shift in ['pagi', 'sore', 'malam'] &&
+        data.petugas is string && data.petugas.size() >= 1 && data.petugas.size() <= 100 &&
+        isValidDateString(data.waktuCatat) &&
+        data.catatan is string && data.catatan.size() <= 300 &&
+        data.createdBy is string && isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPatient(data) {
+      return data.noRm is string && data.noRm.size() >= 1 && data.noRm.size() <= 40 &&
+        data.namaPasien is string && data.namaPasien.size() >= 1 && data.namaPasien.size() <= 120 &&
+        data.tanggalLahir is string && data.tanggalLahir.size() <= 32 &&
+        data.jenisKelamin in ['L', 'P'] &&
+        data.golonganDarah in ['A', 'B', 'AB', 'O', 'BELUM'] &&
+        data.rhesus in ['+', '-', 'BELUM'] &&
+        data.hasilScreeningAntibodi in ['negatif', 'positif', 'belum'] &&
+        data.catatanScreening is string && data.catatanScreening.size() <= 500 &&
+        data.catatanKlinis is string && data.catatanKlinis.size() <= 500 &&
+        data.createdBy is string && isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAboList(listVal) {
+      return listVal is list &&
+        listVal.size() <= 4 &&
+        listVal.hasOnly(['A', 'B', 'AB', 'O']);
+    }
+
+    function isValidBloodComponentConfig(data) {
+      return isValidComponent(data.code) &&
+        data.shortLabel is string && data.shortLabel.size() >= 1 && data.shortLabel.size() <= 24 &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 80 &&
+        data.tempRange is string && data.tempRange.size() <= 32 &&
+        data.defaultVolume is int && data.defaultVolume >= 10 && data.defaultVolume <= 1000 &&
+        data.shelfLifeDays is int && data.shelfLifeDays >= 1 && data.shelfLifeDays <= 3650 &&
+        data.defaultStorage is string && data.defaultStorage.size() <= 80 &&
+        isValidAboList(data.compatA) &&
+        isValidAboList(data.compatB) &&
+        isValidAboList(data.compatAB) &&
+        isValidAboList(data.compatO) &&
+        data.updatedBy is string && isValidId(data.updatedBy) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWard(data) {
+      return data.nama is string && data.nama.size() >= 1 && data.nama.size() <= 80 &&
+        data.kode is string && data.kode.size() <= 24 &&
+        data.createdBy is string && isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDoctor(data) {
+      return data.nama is string && data.nama.size() >= 1 && data.nama.size() <= 100 &&
+        data.spesialis is string && data.spesialis.size() <= 80 &&
+        data.createdBy is string && isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBloodCancellation(data) {
+      return data.nomorPembatalan is string && data.nomorPembatalan.size() >= 1 && data.nomorPembatalan.size() <= 64 &&
+        data.sumberBatal in ['crossmatch', 'pengeluaran', 'permintaan', 'stok_terpesan'] &&
+        data.requestId is string && data.requestId.size() <= 128 &&
+        data.nomorPermintaan is string && data.nomorPermintaan.size() <= 64 &&
+        data.crossmatchId is string && data.crossmatchId.size() <= 128 &&
+        data.issueId is string && data.issueId.size() <= 128 &&
+        data.bagId is string && data.bagId.size() <= 128 &&
+        data.nomorKantong is string && data.nomorKantong.size() <= 64 &&
+        (data.komponen == '' || isValidComponent(data.komponen)) &&
+        (data.golonganDarah in ['', 'BELUM'] || isValidAbo(data.golonganDarah)) &&
+        (data.rhesus in ['', 'BELUM'] || isValidRh(data.rhesus)) &&
+        data.namaPasien is string && data.namaPasien.size() <= 120 &&
+        data.noRm is string && data.noRm.size() <= 40 &&
+        (!('tanggalLahirPasien' in data) || (data.tanggalLahirPasien is string && data.tanggalLahirPasien.size() <= 32)) &&
+        (!('nomorFormulir' in data) || (data.nomorFormulir is string && data.nomorFormulir.size() <= 64)) &&
+        data.ruangan is string && data.ruangan.size() <= 80 &&
+        isValidDateString(data.tanggalBatal) &&
+        isValidTimeString(data.jamBatal) &&
+        data.dibatalkanOleh is string && data.dibatalkanOleh.size() >= 1 && data.dibatalkanOleh.size() <= 100 &&
+        data.alasanBatal is string && data.alasanBatal.size() >= 1 && data.alasanBatal.size() <= 300 &&
+        data.statusKembali in ['tersedia', 'karantina', 'musnah', 'tetap'] &&
+        data.petugasInput is string && data.petugasInput.size() >= 1 && data.petugasInput.size() <= 100 &&
+        data.catatan is string && data.catatan.size() <= 500 &&
+        data.createdBy is string && isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPmiReferral(data) {
+      return data.nomorRujukan is string && data.nomorRujukan.size() >= 1 && data.nomorRujukan.size() <= 64 &&
+        isValidDateString(data.tanggalRujukan) &&
+        isValidTimeString(data.jamRujukan) &&
+        data.tujuanPmi is string && data.tujuanPmi.size() >= 1 && data.tujuanPmi.size() <= 120 &&
+        data.noRm is string && data.noRm.size() >= 1 && data.noRm.size() <= 40 &&
+        data.namaPasien is string && data.namaPasien.size() >= 1 && data.namaPasien.size() <= 120 &&
+        data.golonganDarah in ['A', 'B', 'AB', 'O', 'BELUM'] &&
+        data.rhesus in ['+', '-', 'BELUM'] &&
+        data.crossmatchId is string && data.crossmatchId.size() <= 128 &&
+        data.nomorKantong is string && data.nomorKantong.size() <= 64 &&
+        data.jenisPemeriksaan in ['incompatible', 'screening_positif', 'identifikasi_antibodi', 'coombs_test', 'golongan_sulit', 'lainnya'] &&
+        data.hasilRujukan is string && data.hasilRujukan.size() <= 500 &&
+        data.status in ['dikirim', 'proses_pmi', 'selesai', 'dibatalkan'] &&
+        data.tanggalHasil is string && data.tanggalHasil.size() <= 32 &&
+        data.petugasPengirim is string && data.petugasPengirim.size() >= 1 && data.petugasPengirim.size() <= 100 &&
+        data.catatan is string && data.catatan.size() <= 500 &&
+        data.createdBy is string && isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTransfusionReaction(data) {
+      return data.nomorLaporan is string && data.nomorLaporan.size() >= 1 && data.nomorLaporan.size() <= 64 &&
+        isValidDateString(data.tanggalKejadian) &&
+        isValidTimeString(data.jamKejadian) &&
+        data.noRm is string && data.noRm.size() >= 1 && data.noRm.size() <= 40 &&
+        data.namaPasien is string && data.namaPasien.size() >= 1 && data.namaPasien.size() <= 120 &&
+        (!('tanggalLahirPasien' in data) || (data.tanggalLahirPasien is string && data.tanggalLahirPasien.size() <= 32)) &&
+        (!('nomorFormulir' in data) || (data.nomorFormulir is string && data.nomorFormulir.size() <= 64)) &&
+        data.ruangan is string && data.ruangan.size() >= 1 && data.ruangan.size() <= 80 &&
+        data.nomorKantong is string && data.nomorKantong.size() >= 1 && data.nomorKantong.size() <= 64 &&
+        (data.komponen == '' || isValidComponent(data.komponen)) &&
+        (data.golonganDarah in ['', 'BELUM'] || isValidAbo(data.golonganDarah)) &&
+        (data.rhesus in ['', 'BELUM'] || isValidRh(data.rhesus)) &&
+        data.jenisReaksi in ['alergi', 'febril', 'hemolitik_akut', 'hemolitik_lambat', 'trali', 'taco', 'anafilaksis', 'lainnya'] &&
+        data.derajat in ['ringan', 'sedang', 'berat'] &&
+        data.gejala is string && data.gejala.size() >= 1 && data.gejala.size() <= 500 &&
+        data.tindakanAwal is string && data.tindakanAwal.size() <= 500 &&
+        data.statusInvestigasi in ['dilaporkan', 'investigasi', 'selesai'] &&
+        data.hasilInvestigasi is string && data.hasilInvestigasi.size() <= 500 &&
+        data.pelapor is string && data.pelapor.size() >= 1 && data.pelapor.size() <= 100 &&
+        data.catatan is string && data.catatan.size() <= 500 &&
+        data.createdBy is string && isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidReagentRequest(data) {
+      return data.nomorPermintaan is string && data.nomorPermintaan.size() >= 1 && data.nomorPermintaan.size() <= 64 &&
+        isValidDateString(data.tanggalPermintaan) &&
+        isValidTimeString(data.jamPermintaan) &&
+        data.jenisReagensia in ['sel_panel', 'tsell_abo', 'keduanya'] &&
+        data.jumlahSelPanel is int && data.jumlahSelPanel >= 0 && data.jumlahSelPanel <= 500 &&
+        data.jumlahTsellAbo is int && data.jumlahTsellAbo >= 0 && data.jumlahTsellAbo <= 500 &&
+        data.satuan is string && data.satuan.size() >= 1 && data.satuan.size() <= 32 &&
+        data.tujuanPmi is string && data.tujuanPmi.size() >= 1 && data.tujuanPmi.size() <= 120 &&
+        data.peminta is string && data.peminta.size() >= 1 && data.peminta.size() <= 100 &&
+        data.sifat in ['cito', 'urgent', 'rutin'] &&
+        data.status in ['diajukan', 'diproses', 'diterima', 'dibatalkan'] &&
+        data.tanggalTerima is string && data.tanggalTerima.size() <= 32 &&
+        data.lotReagensia is string && data.lotReagensia.size() <= 100 &&
+        data.catatan is string && data.catatan.size() <= 500 &&
+        data.createdBy is string && isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLabAttachment(data) {
+      return data.ownerType in ['crossmatch', 'patient'] &&
+        data.ownerId is string && isValidId(data.ownerId) &&
+        data.noRm is string && data.noRm.size() >= 1 && data.noRm.size() <= 40 &&
+        data.namaPasien is string && data.namaPasien.size() <= 120 &&
+        data.category in ['foto_cross', 'foto_golongan', 'foto_screening', 'hasil_incompatible', 'hasil_coombs'] &&
+        data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 140 &&
+        data.mimeType in ['image/jpeg', 'image/png', 'image/webp'] &&
+        data.sizeBytes is int && data.sizeBytes >= 1 && data.sizeBytes <= 700000 &&
+        data.dataUrl is string && data.dataUrl.size() >= 30 && data.dataUrl.size() <= 700000 &&
+        data.dataUrl.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$') &&
+        data.keterangan is string && data.keterangan.size() <= 300 &&
+        data.uploadedBy is string && data.uploadedBy.size() >= 1 && data.uploadedBy.size() <= 100 &&
+        data.createdBy is string && isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // ---- 0. One-time First-Admin Setup Lock ----
+    match /app_config/{docId} {
+      allow get: if docId == 'auth_setup' && isSignedIn();
+      allow list: if false;
+      allow create: if docId == 'auth_setup' &&
+        isSignedIn() &&
+        !exists(/databases/$(database)/documents/app_config/auth_setup) &&
+        isValidAuthSetup(incoming()) &&
+        incoming().keys().hasAll(['claimed', 'adminUid', 'createdAt']) &&
+        incoming().keys().hasOnly(['claimed', 'adminUid', 'createdAt']) &&
+        incoming().adminUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // ---- 1. Staff Profiles (PII Isolated) ----
+    match /staff/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin() && request.query.limit <= 500;
+      allow create: if isValidId(uid) &&
+        isSignedIn() &&
+        isValidStaffProfile(incoming()) &&
+        incoming().keys().hasAll(['uid', 'displayName', 'email', 'role', 'unit', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['uid', 'displayName', 'username', 'email', 'role', 'unit', 'createdAt', 'updatedAt']) &&
+        incoming().uid == uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (isOwner(uid) && hasAuthEmail() && incoming().email.lower() == request.auth.token.email.lower() && incoming().role == 'viewer') ||
+          (isOwner(uid) && !exists(/databases/$(database)/documents/app_config/auth_setup) && existsAfter(/databases/$(database)/documents/app_config/auth_setup) && getAfter(/databases/$(database)/documents/app_config/auth_setup).data.adminUid == uid && incoming().role in ['super_admin', 'admin']) ||
+          (isOwner(uid) && isVerified() && hasAuthEmail() && request.auth.token.email.lower() == 'bankdarah.rstarakan@gmail.com' && incoming().email.lower() == 'bankdarah.rstarakan@gmail.com' && incoming().role in ['super_admin', 'admin']) ||
+          isAdmin()
+        );
+      allow update: if isValidId(uid) &&
+        isSignedIn() &&
+        isValidStaffProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'role', 'unit', 'updatedAt'])) ||
+          (isOwner(uid) &&
+            !exists(/databases/$(database)/documents/app_config/auth_setup) &&
+            existsAfter(/databases/$(database)/documents/app_config/auth_setup) &&
+            getAfter(/databases/$(database)/documents/app_config/auth_setup).data.adminUid == uid &&
+            incoming().role in ['super_admin', 'admin'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt'])) ||
+          (isOwner(uid) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'unit', 'updatedAt']))
+        );
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+
+    // ---- 2. PMI Receipts ----
+    match /pmi_receipts/{receiptId} {
+      allow get: if isValidId(receiptId) && isStaff();
+      allow list: if isStaff() && request.query.limit <= 500;
+      allow create: if isValidId(receiptId) &&
+        isSignedIn() &&
+        isValidPmiReceipt(incoming()) &&
+        incoming().keys().hasAll(['nomorBast', 'asalPmi', 'tanggalTerima', 'suhuCoolbox', 'petugasPengirim', 'petugasPenerima', 'jumlahKantong', 'catatan', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['nomorBast', 'asalPmi', 'tanggalTerima', 'shift', 'kodePermintaanPmi', 'suhuCoolbox', 'petugasPengirim', 'petugasPenerima', 'jumlahKantong', 'status', 'catatan', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isStaff();
+      allow update: if isValidId(receiptId) &&
+        isSignedIn() &&
+        isValidPmiReceipt(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().nomorBast == existing().nomorBast &&
+        incoming().updatedAt == request.time &&
+        isStaff() &&
+        (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['asalPmi', 'tanggalTerima', 'shift', 'kodePermintaanPmi', 'suhuCoolbox', 'petugasPengirim', 'petugasPenerima', 'jumlahKantong', 'status', 'catatan', 'updatedAt'])) ||
+          (
+            (!('status' in existing()) || existing().status != 'dibatalkan') &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['asalPmi', 'tanggalTerima', 'shift', 'kodePermintaanPmi', 'suhuCoolbox', 'petugasPengirim', 'petugasPenerima', 'jumlahKantong', 'status', 'catatan', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(receiptId) && isAdmin();
+    }
+
+    // ---- 3. Blood Bags Inventory ----
+    match /blood_bags/{bagId} {
+      allow get: if isValidId(bagId) && isStaff();
+      allow list: if isStaff() && request.query.limit <= 500;
+      allow create: if isValidId(bagId) &&
+        isSignedIn() &&
+        isValidBloodBag(incoming()) &&
+        incoming().keys().hasAll(['nomorKantong', 'receiptId', 'asalPmi', 'komponen', 'golonganDarah', 'rhesus', 'volumeMl', 'tanggalAftap', 'tanggalExpired', 'hasilImltd', 'status', 'lokasiSimpan', 'reservedRequestId', 'reservedPasien', 'issuedIssueId', 'catatan', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['nomorKantong', 'receiptId', 'asalPmi', 'komponen', 'golonganDarah', 'rhesus', 'volumeMl', 'tanggalAftap', 'tanggalExpired', 'hasilImltd', 'status', 'lokasiSimpan', 'reservedRequestId', 'reservedPasien', 'issuedIssueId', 'catatan', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().status in ['tersedia', 'karantina'] &&
+        incoming().reservedRequestId == '' &&
+        incoming().reservedPasien == '' &&
+        incoming().issuedIssueId == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isStaff() &&
+        (exists(/databases/$(database)/documents/pmi_receipts/$(incoming().receiptId)) ||
+         existsAfter(/databases/$(database)/documents/pmi_receipts/$(incoming().receiptId)));
+      allow update: if isValidId(bagId) &&
+        isSignedIn() &&
+        isValidBloodBag(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().receiptId == existing().receiptId &&
+        incoming().updatedAt == request.time &&
+        isStaff() &&
+        (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['nomorKantong', 'komponen', 'golonganDarah', 'rhesus', 'volumeMl', 'tanggalAftap', 'tanggalExpired', 'hasilImltd', 'status', 'lokasiSimpan', 'reservedRequestId', 'reservedPasien', 'issuedIssueId', 'catatan', 'updatedAt'])) ||
+          (
+            !(existing().status in ['keluar', 'musnah', 'retur_pmi']) &&
+            (
+              // Action: Reserve via crossmatch
+              (incoming().status == 'reserved' &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reservedRequestId', 'reservedPasien', 'catatan', 'updatedAt'])) ||
+              // Action: Issue/Release to ward (atomic with blood_issues creation)
+              (incoming().status == 'keluar' &&
+                incoming().issuedIssueId.size() > 0 &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'issuedIssueId', 'catatan', 'updatedAt']) &&
+                existsAfter(/databases/$(database)/documents/blood_issues/$(incoming().issuedIssueId))) ||
+              // Action: Edit blood bag inventory details / status (non-issue)
+              (incoming().status != 'keluar' &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['nomorKantong', 'komponen', 'golonganDarah', 'rhesus', 'volumeMl', 'tanggalAftap', 'tanggalExpired', 'hasilImltd', 'status', 'lokasiSimpan', 'reservedRequestId', 'reservedPasien', 'catatan', 'updatedAt']))
+            )
+          ) ||
+          (
+            // Action: Return unused issued blood bag back to stock / quarantine / disposal
+            existing().status == 'keluar' &&
+            incoming().status in ['tersedia', 'karantina', 'musnah'] &&
+            incoming().reservedRequestId == '' &&
+            incoming().reservedPasien == '' &&
+            incoming().issuedIssueId == '' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'lokasiSimpan', 'reservedRequestId', 'reservedPasien', 'issuedIssueId', 'catatan', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(bagId) &&
+        isSignedIn() &&
+        (isAdmin() || (isStaff() && !(existing().status in ['reserved', 'keluar'])));
+    }
+
+    // ---- 4. Blood Requests from Hospital Wards ----
+    match /blood_requests/{requestId} {
+      allow get: if isValidId(requestId) && isStaff();
+      allow list: if isStaff() && request.query.limit <= 500;
+      allow create: if isValidId(requestId) &&
+        isSignedIn() &&
+        isValidBloodRequest(incoming()) &&
+        incoming().keys().hasAll(['nomorPermintaan', 'ruangan', 'dokterPeminta', 'namaPasien', 'noRm', 'jenisKelamin', 'umurTahun', 'diagnosis', 'kadarHb', 'golonganDarah', 'rhesus', 'komponen', 'jumlahDiminta', 'jumlahTerpenuhi', 'sifat', 'status', 'tanggalPermintaan', 'catatan', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['nomorPermintaan', 'ruangan', 'dokterPeminta', 'namaPasien', 'noRm', 'jenisKelamin', 'tanggalLahirPasien', 'nomorFormulir', 'jaminan', 'jenisPermintaan', 'umurTahun', 'diagnosis', 'kadarHb', 'golonganDarah', 'rhesus', 'komponen', 'jumlahDiminta', 'jumlahTerpenuhi', 'sifat', 'status', 'tanggalPermintaan', 'jamPermintaan', 'catatan', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().jumlahTerpenuhi == 0 &&
+        incoming().status == 'menunggu' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isStaff();
+      allow update: if isValidId(requestId) &&
+        isSignedIn() &&
+        isValidBloodRequest(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().nomorPermintaan == existing().nomorPermintaan &&
+        incoming().updatedAt == request.time &&
+        isStaff() &&
+        (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['ruangan', 'dokterPeminta', 'namaPasien', 'noRm', 'jenisKelamin', 'tanggalLahirPasien', 'nomorFormulir', 'jaminan', 'jenisPermintaan', 'umurTahun', 'diagnosis', 'kadarHb', 'golonganDarah', 'rhesus', 'komponen', 'jumlahDiminta', 'jumlahTerpenuhi', 'sifat', 'status', 'tanggalPermintaan', 'jamPermintaan', 'catatan', 'updatedAt'])) ||
+          (
+            existing().status != 'batal' &&
+            (
+              // Action: Update ABO/Rh or status during crossmatch/issue/cancel-return
+              incoming().diff(existing()).affectedKeys().hasOnly(['golonganDarah', 'rhesus', 'status', 'jumlahTerpenuhi', 'catatan', 'updatedAt']) ||
+              // Action: Edit blood request details
+              incoming().diff(existing()).affectedKeys().hasOnly(['ruangan', 'dokterPeminta', 'namaPasien', 'noRm', 'jenisKelamin', 'tanggalLahirPasien', 'nomorFormulir', 'jaminan', 'jenisPermintaan', 'umurTahun', 'diagnosis', 'kadarHb', 'golonganDarah', 'rhesus', 'komponen', 'jumlahDiminta', 'sifat', 'tanggalPermintaan', 'jamPermintaan', 'catatan', 'updatedAt'])
+            )
+          )
+        );
+      allow delete: if isValidId(requestId) && isAdmin();
+    }
+
+    // ---- 5. Crossmatch Results ----
+    match /crossmatches/{crossmatchId} {
+      allow get: if isValidId(crossmatchId) && isStaff();
+      allow list: if isStaff() && request.query.limit <= 500;
+      allow create: if isValidId(crossmatchId) &&
+        isSignedIn() &&
+        isValidCrossmatch(incoming()) &&
+        incoming().keys().hasAll(['nomorCrossmatch', 'requestId', 'nomorPermintaan', 'namaPasien', 'noRm', 'bagId', 'nomorKantong', 'komponen', 'golPasien', 'rhPasien', 'golDonor', 'rhDonor', 'metode', 'skriningAntibodi', 'mayor', 'minor', 'autokontrol', 'dctIat', 'hasil', 'pemeriksa', 'verifikator', 'tanggalUji', 'catatan', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['nomorCrossmatch', 'requestId', 'nomorPermintaan', 'namaPasien', 'noRm', 'tanggalLahirPasien', 'nomorFormulir', 'bagId', 'nomorKantong', 'komponen', 'golPasien', 'rhPasien', 'golDonor', 'rhDonor', 'metode', 'skriningAntibodi', 'mayor', 'minor', 'autokontrol', 'dctIat', 'hasil', 'pemeriksa', 'verifikator', 'tanggalUji', 'jamMulaiCross', 'jamSelesaiCross', 'tanggalBatal', 'jamBatal', 'dibatalkanOleh', 'alasanBatal', 'catatan', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isStaff() &&
+        exists(/databases/$(database)/documents/blood_requests/$(incoming().requestId)) &&
+        exists(/databases/$(database)/documents/blood_bags/$(incoming().bagId));
+      allow update: if isValidId(crossmatchId) &&
+        isSignedIn() &&
+        isValidCrossmatch(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().requestId == existing().requestId &&
+        incoming().bagId == existing().bagId &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['tanggalLahirPasien', 'nomorFormulir', 'golPasien', 'rhPasien', 'metode', 'skriningAntibodi', 'mayor', 'minor', 'autokontrol', 'dctIat', 'hasil', 'pemeriksa', 'verifikator', 'tanggalUji', 'jamMulaiCross', 'jamSelesaiCross', 'tanggalBatal', 'jamBatal', 'dibatalkanOleh', 'alasanBatal', 'catatan', 'updatedAt']) &&
+        isStaff();
+      allow delete: if isValidId(crossmatchId) && isAdmin();
+    }
+
+    // ---- 6. Blood Issues / Releases ----
+    match /blood_issues/{issueId} {
+      allow get: if isValidId(issueId) && isStaff();
+      allow list: if isStaff() && request.query.limit <= 500;
+      allow create: if isValidId(issueId) &&
+        isSignedIn() &&
+        isValidBloodIssue(incoming()) &&
+        incoming().keys().hasAll(['nomorPengeluaran', 'requestId', 'nomorPermintaan', 'crossmatchId', 'bagId', 'nomorKantong', 'komponen', 'golonganDarah', 'rhesus', 'namaPasien', 'noRm', 'ruanganTujuan', 'pengambil', 'suhuTransport', 'kondisiVisual', 'petugasPengeluaran', 'tanggalKeluar', 'catatan', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['nomorPengeluaran', 'requestId', 'nomorPermintaan', 'crossmatchId', 'bagId', 'nomorKantong', 'komponen', 'golonganDarah', 'rhesus', 'namaPasien', 'noRm', 'tanggalLahirPasien', 'nomorFormulir', 'ruanganTujuan', 'pengambil', 'suhuTransport', 'kondisiVisual', 'petugasPengeluaran', 'tanggalKeluar', 'jamKeluar', 'catatan', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isStaff() &&
+        exists(/databases/$(database)/documents/blood_requests/$(incoming().requestId)) &&
+        exists(/databases/$(database)/documents/crossmatches/$(incoming().crossmatchId)) &&
+        exists(/databases/$(database)/documents/blood_bags/$(incoming().bagId));
+      allow update: if isValidId(issueId) &&
+        isSignedIn() &&
+        isValidBloodIssue(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().requestId == existing().requestId &&
+        incoming().crossmatchId == existing().crossmatchId &&
+        incoming().bagId == existing().bagId &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['tanggalLahirPasien', 'nomorFormulir', 'ruanganTujuan', 'pengambil', 'suhuTransport', 'kondisiVisual', 'petugasPengeluaran', 'tanggalKeluar', 'jamKeluar', 'catatan', 'updatedAt']) &&
+        isStaff();
+      allow delete: if isValidId(issueId) && isAdmin();
+    }
+
+    // ---- 7. Cold Storage Temperature Logs ----
+    match /cold_storage_logs/{logId} {
+      allow get: if isValidId(logId) && isStaff();
+      allow list: if isStaff() && request.query.limit <= 500;
+      allow create: if isValidId(logId) &&
+        isSignedIn() &&
+        isValidColdStorageLog(incoming()) &&
+        incoming().keys().hasAll(['namaAlat', 'jenisAlat', 'suhuC', 'statusSuhu', 'shift', 'petugas', 'waktuCatat', 'catatan', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['namaAlat', 'jenisAlat', 'suhuC', 'statusSuhu', 'shift', 'petugas', 'waktuCatat', 'catatan', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isStaff();
+      allow update: if isValidId(logId) &&
+        isAdmin() &&
+        isValidColdStorageLog(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['suhuC', 'statusSuhu', 'catatan', 'updatedAt']);
+      allow delete: if isValidId(logId) && isAdmin();
+    }
+
+    // ---- 8. Patient Master Data (Keyed by No. RM) ----
+    match /patients/{patientId} {
+      allow get: if isValidId(patientId) && isStaff();
+      allow list: if isStaff() && request.query.limit <= 500;
+      allow create: if isValidId(patientId) &&
+        isSignedIn() &&
+        isValidPatient(incoming()) &&
+        incoming().keys().hasAll(['noRm', 'namaPasien', 'tanggalLahir', 'jenisKelamin', 'golonganDarah', 'rhesus', 'hasilScreeningAntibodi', 'catatanScreening', 'catatanKlinis', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['noRm', 'namaPasien', 'tanggalLahir', 'jenisKelamin', 'golonganDarah', 'rhesus', 'hasilScreeningAntibodi', 'catatanScreening', 'catatanKlinis', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isStaff();
+      allow update: if isValidId(patientId) &&
+        isSignedIn() &&
+        isValidPatient(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().noRm == existing().noRm &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['namaPasien', 'tanggalLahir', 'jenisKelamin', 'golonganDarah', 'rhesus', 'hasilScreeningAntibodi', 'catatanScreening', 'catatanKlinis', 'updatedAt']) &&
+        isStaff();
+      allow delete: if isValidId(patientId) && isStaff();
+    }
+
+    // ---- 9. Blood Component Master Data (Super Admin write, Staff read) ----
+    match /blood_components/{componentCode} {
+      allow get: if isValidId(componentCode) && isStaff();
+      allow list: if isStaff() && request.query.limit <= 100;
+      allow create: if isValidId(componentCode) &&
+        isAdmin() &&
+        isValidBloodComponentConfig(incoming()) &&
+        incoming().keys().hasAll(['code', 'shortLabel', 'label', 'tempRange', 'defaultVolume', 'shelfLifeDays', 'defaultStorage', 'compatA', 'compatB', 'compatAB', 'compatO', 'updatedBy', 'updatedAt']) &&
+        incoming().keys().hasOnly(['code', 'shortLabel', 'label', 'tempRange', 'defaultVolume', 'shelfLifeDays', 'defaultStorage', 'compatA', 'compatB', 'compatAB', 'compatO', 'updatedBy', 'updatedAt']) &&
+        incoming().code == componentCode &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(componentCode) &&
+        isAdmin() &&
+        isValidBloodComponentConfig(incoming()) &&
+        incoming().code == existing().code &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['shortLabel', 'label', 'tempRange', 'defaultVolume', 'shelfLifeDays', 'defaultStorage', 'compatA', 'compatB', 'compatAB', 'compatO', 'updatedBy', 'updatedAt']);
+      allow delete: if isValidId(componentCode) && isAdmin();
+    }
+
+    // ---- 10. Hospital Wards Master Data ----
+    match /wards/{wardId} {
+      allow get: if isValidId(wardId) && isStaff();
+      allow list: if isStaff() && request.query.limit <= 200;
+      allow create: if isValidId(wardId) &&
+        isSignedIn() &&
+        isValidWard(incoming()) &&
+        incoming().keys().hasAll(['nama', 'kode', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['nama', 'kode', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isStaff();
+      allow update: if isValidId(wardId) &&
+        isSignedIn() &&
+        isValidWard(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['nama', 'kode', 'updatedAt']) &&
+        isStaff();
+      allow delete: if isValidId(wardId) && isStaff();
+    }
+
+    // ---- 11. Doctors Master Data ----
+    match /doctors/{doctorId} {
+      allow get: if isValidId(doctorId) && isStaff();
+      allow list: if isStaff() && request.query.limit <= 200;
+      allow create: if isValidId(doctorId) &&
+        isSignedIn() &&
+        isValidDoctor(incoming()) &&
+        incoming().keys().hasAll(['nama', 'spesialis', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['nama', 'spesialis', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isStaff();
+      allow update: if isValidId(doctorId) &&
+        isSignedIn() &&
+        isValidDoctor(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['nama', 'spesialis', 'updatedAt']) &&
+        isStaff();
+      allow delete: if isValidId(doctorId) && isStaff();
+    }
+
+    // ---- 12. Blood Cancellations & Unused Returns ----
+    match /blood_cancellations/{cancelId} {
+      allow get: if isValidId(cancelId) && isStaff();
+      allow list: if isStaff() && request.query.limit <= 500;
+      allow create: if isValidId(cancelId) &&
+        isSignedIn() &&
+        isValidBloodCancellation(incoming()) &&
+        incoming().keys().hasAll(['nomorPembatalan', 'sumberBatal', 'requestId', 'nomorPermintaan', 'crossmatchId', 'issueId', 'bagId', 'nomorKantong', 'komponen', 'golonganDarah', 'rhesus', 'namaPasien', 'noRm', 'ruangan', 'tanggalBatal', 'jamBatal', 'dibatalkanOleh', 'alasanBatal', 'statusKembali', 'petugasInput', 'catatan', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['nomorPembatalan', 'sumberBatal', 'requestId', 'nomorPermintaan', 'crossmatchId', 'issueId', 'bagId', 'nomorKantong', 'komponen', 'golonganDarah', 'rhesus', 'namaPasien', 'noRm', 'tanggalLahirPasien', 'nomorFormulir', 'ruangan', 'tanggalBatal', 'jamBatal', 'dibatalkanOleh', 'alasanBatal', 'statusKembali', 'petugasInput', 'catatan', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isStaff();
+      allow update: if isValidId(cancelId) &&
+        isSignedIn() &&
+        isValidBloodCancellation(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['tanggalLahirPasien', 'nomorFormulir', 'ruangan', 'tanggalBatal', 'jamBatal', 'dibatalkanOleh', 'alasanBatal', 'catatan', 'updatedAt']) &&
+        isStaff();
+      allow delete: if isValidId(cancelId) && isAdmin();
+    }
+
+    // ---- 13. PMI Referrals / Incompatible Samples ----
+    match /pmi_referrals/{referralId} {
+      allow get: if isValidId(referralId) && isStaff();
+      allow list: if isStaff() && request.query.limit <= 500;
+      allow create: if isValidId(referralId) &&
+        isSignedIn() &&
+        isValidPmiReferral(incoming()) &&
+        incoming().keys().hasAll(['nomorRujukan', 'tanggalRujukan', 'jamRujukan', 'tujuanPmi', 'noRm', 'namaPasien', 'golonganDarah', 'rhesus', 'crossmatchId', 'nomorKantong', 'jenisPemeriksaan', 'hasilRujukan', 'status', 'tanggalHasil', 'petugasPengirim', 'catatan', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['nomorRujukan', 'tanggalRujukan', 'jamRujukan', 'tujuanPmi', 'noRm', 'namaPasien', 'golonganDarah', 'rhesus', 'crossmatchId', 'nomorKantong', 'jenisPemeriksaan', 'hasilRujukan', 'status', 'tanggalHasil', 'petugasPengirim', 'catatan', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isStaff();
+      allow update: if isValidId(referralId) &&
+        isSignedIn() &&
+        isValidPmiReferral(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['tujuanPmi', 'jenisPemeriksaan', 'hasilRujukan', 'status', 'tanggalHasil', 'catatan', 'updatedAt']) &&
+        isStaff();
+      allow delete: if isValidId(referralId) && isStaff();
+    }
+
+    // ---- 14. Transfusion Reaction Reports ----
+    match /transfusion_reactions/{reactionId} {
+      allow get: if isValidId(reactionId) && isStaff();
+      allow list: if isStaff() && request.query.limit <= 500;
+      allow create: if isValidId(reactionId) &&
+        isSignedIn() &&
+        isValidTransfusionReaction(incoming()) &&
+        incoming().keys().hasAll(['nomorLaporan', 'tanggalKejadian', 'jamKejadian', 'noRm', 'namaPasien', 'ruangan', 'nomorKantong', 'komponen', 'golonganDarah', 'rhesus', 'jenisReaksi', 'derajat', 'gejala', 'tindakanAwal', 'statusInvestigasi', 'hasilInvestigasi', 'pelapor', 'catatan', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['nomorLaporan', 'tanggalKejadian', 'jamKejadian', 'noRm', 'namaPasien', 'tanggalLahirPasien', 'nomorFormulir', 'ruangan', 'nomorKantong', 'komponen', 'golonganDarah', 'rhesus', 'jenisReaksi', 'derajat', 'gejala', 'tindakanAwal', 'statusInvestigasi', 'hasilInvestigasi', 'pelapor', 'catatan', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isStaff();
+      allow update: if isValidId(reactionId) &&
+        isSignedIn() &&
+        isValidTransfusionReaction(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['tanggalKejadian', 'jamKejadian', 'noRm', 'namaPasien', 'tanggalLahirPasien', 'nomorFormulir', 'ruangan', 'nomorKantong', 'komponen', 'golonganDarah', 'rhesus', 'jenisReaksi', 'derajat', 'gejala', 'tindakanAwal', 'statusInvestigasi', 'hasilInvestigasi', 'catatan', 'updatedAt']) &&
+        isStaff();
+      allow delete: if isValidId(reactionId) && isAdmin();
+    }
+
+    // ---- 15. Reagent Requests (Sel Panel & T-Cell ABO) ----
+    match /reagent_requests/{requestId} {
+      allow get: if isValidId(requestId) && isStaff();
+      allow list: if isStaff() && request.query.limit <= 500;
+      allow create: if isValidId(requestId) &&
+        isSignedIn() &&
+        isValidReagentRequest(incoming()) &&
+        incoming().keys().hasAll(['nomorPermintaan', 'tanggalPermintaan', 'jamPermintaan', 'jenisReagensia', 'jumlahSelPanel', 'jumlahTsellAbo', 'satuan', 'tujuanPmi', 'peminta', 'sifat', 'status', 'tanggalTerima', 'lotReagensia', 'catatan', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['nomorPermintaan', 'tanggalPermintaan', 'jamPermintaan', 'jenisReagensia', 'jumlahSelPanel', 'jumlahTsellAbo', 'satuan', 'tujuanPmi', 'peminta', 'sifat', 'status', 'tanggalTerima', 'lotReagensia', 'catatan', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isStaff();
+      allow update: if isValidId(requestId) &&
+        isSignedIn() &&
+        isValidReagentRequest(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['jenisReagensia', 'jumlahSelPanel', 'jumlahTsellAbo', 'satuan', 'tujuanPmi', 'sifat', 'status', 'tanggalTerima', 'lotReagensia', 'catatan', 'updatedAt']) &&
+        isStaff();
+      allow delete: if isValidId(requestId) && isStaff();
+    }
+
+    // ---- 16. Lab Photo Attachments (Crossmatch, Golongan, Screening, Incompatible, Coombs) ----
+    match /lab_attachments/{attachmentId} {
+      allow get: if isValidId(attachmentId) && isStaff();
+      allow list: if isStaff() && request.query.limit <= 100;
+      allow create: if isValidId(attachmentId) &&
+        isSignedIn() &&
+        isValidLabAttachment(incoming()) &&
+        incoming().keys().hasAll(['ownerType', 'ownerId', 'noRm', 'namaPasien', 'category', 'fileName', 'mimeType', 'sizeBytes', 'dataUrl', 'keterangan', 'uploadedBy', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['ownerType', 'ownerId', 'noRm', 'namaPasien', 'category', 'fileName', 'mimeType', 'sizeBytes', 'dataUrl', 'keterangan', 'uploadedBy', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isStaff();
+      allow update: if isValidId(attachmentId) &&
+        isSignedIn() &&
+        isValidLabAttachment(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().ownerType == existing().ownerType &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().dataUrl == existing().dataUrl &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['keterangan', 'updatedAt']) &&
+        isStaff();
+      allow delete: if isValidId(attachmentId) && isStaff();
+    }
+  }
+}

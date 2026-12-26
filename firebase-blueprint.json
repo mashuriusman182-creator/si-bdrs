@@ -1,0 +1,483 @@
+{
+  "entities": {
+    "StaffProfile": {
+      "title": "Profil Petugas UTDRS",
+      "description": "Data profil dan peran akses petugas Bank Darah. Email hanya dapat dibaca oleh pemilik akun atau admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "username": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["super_admin", "admin", "analis", "petugas", "viewer"] },
+        "unit": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "role", "unit", "createdAt", "updatedAt"]
+    },
+    "PmiReceipt": {
+      "title": "Penerimaan Darah dari PMI",
+      "description": "Berita acara serah terima (BAST) penerimaan pasokan darah dari UTD PMI.",
+      "type": "object",
+      "properties": {
+        "nomorBast": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "asalPmi": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "tanggalTerima": { "type": "string", "minLength": 8, "maxLength": 32 },
+        "shift": { "type": "string", "enum": ["pagi", "sore", "malam"] },
+        "kodePermintaanPmi": { "type": "string", "maxLength": 64 },
+        "suhuCoolbox": { "type": "number" },
+        "petugasPengirim": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "petugasPenerima": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "jumlahKantong": { "type": "integer" },
+        "status": { "type": "string", "enum": ["aktif", "dibatalkan"] },
+        "catatan": { "type": "string", "maxLength": 500 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nomorBast", "asalPmi", "tanggalTerima", "suhuCoolbox", "petugasPengirim", "petugasPenerima", "jumlahKantong", "catatan", "createdBy", "createdAt", "updatedAt"]
+    },
+    "BloodBag": {
+      "title": "Kantong Darah",
+      "description": "Inventaris tiap unit kantong darah mulai dari penerimaan PMI hingga pengeluaran atau pemusnahan.",
+      "type": "object",
+      "properties": {
+        "nomorKantong": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "receiptId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "asalPmi": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "komponen": { "type": "string", "enum": ["WB", "PRC", "PRC_LEUKO", "PCLR", "TC", "TC_APHERESIS", "TC_POOL", "FFP", "CRYO", "WE"] },
+        "golonganDarah": { "type": "string", "enum": ["A", "B", "AB", "O"] },
+        "rhesus": { "type": "string", "enum": ["+", "-"] },
+        "volumeMl": { "type": "integer" },
+        "tanggalAftap": { "type": "string", "minLength": 8, "maxLength": 32 },
+        "tanggalExpired": { "type": "string", "minLength": 8, "maxLength": 32 },
+        "hasilImltd": { "type": "string", "enum": ["non_reaktif", "reaktif"] },
+        "status": { "type": "string", "enum": ["tersedia", "karantina", "reserved", "keluar", "kedaluwarsa", "musnah", "retur_pmi"] },
+        "lokasiSimpan": { "type": "string", "maxLength": 80 },
+        "reservedRequestId": { "type": "string", "maxLength": 128 },
+        "reservedPasien": { "type": "string", "maxLength": 120 },
+        "issuedIssueId": { "type": "string", "maxLength": 128 },
+        "catatan": { "type": "string", "maxLength": 500 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nomorKantong", "receiptId", "asalPmi", "komponen", "golonganDarah", "rhesus", "volumeMl", "tanggalAftap", "tanggalExpired", "hasilImltd", "status", "lokasiSimpan", "reservedRequestId", "reservedPasien", "issuedIssueId", "catatan", "createdBy", "createdAt", "updatedAt"]
+    },
+    "BloodRequest": {
+      "title": "Permintaan Darah Ruangan",
+      "description": "Formulir permintaan transfusi darah dari ruangan atau instalasi rumah sakit.",
+      "type": "object",
+      "properties": {
+        "nomorPermintaan": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "ruangan": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "dokterPeminta": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "namaPasien": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "noRm": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "jenisKelamin": { "type": "string", "enum": ["L", "P"] },
+        "tanggalLahirPasien": { "type": "string", "maxLength": 32 },
+        "nomorFormulir": { "type": "string", "maxLength": 64 },
+        "jaminan": { "type": "string", "enum": ["Umum", "BPJS", "ASURANSI", "JAMKESDA", "JASARAHARJA"] },
+        "jenisPermintaan": { "type": "string", "enum": ["permintaan_darah", "coombs_tes"] },
+        "umurTahun": { "type": "integer" },
+        "diagnosis": { "type": "string", "maxLength": 200 },
+        "kadarHb": { "type": "number" },
+        "golonganDarah": { "type": "string", "enum": ["A", "B", "AB", "O", "BELUM"] },
+        "rhesus": { "type": "string", "enum": ["+", "-", "BELUM"] },
+        "komponen": { "type": "string", "enum": ["WB", "PRC", "PRC_LEUKO", "PCLR", "TC", "TC_APHERESIS", "TC_POOL", "FFP", "CRYO", "WE"] },
+        "jumlahDiminta": { "type": "integer" },
+        "jumlahTerpenuhi": { "type": "integer" },
+        "sifat": { "type": "string", "enum": ["cito", "urgent", "rutin"] },
+        "status": { "type": "string", "enum": ["menunggu", "proses_crossmatch", "siap_diambil", "terdistribusi", "batal"] },
+        "tanggalPermintaan": { "type": "string", "minLength": 8, "maxLength": 32 },
+        "jamPermintaan": { "type": "string", "maxLength": 16 },
+        "catatan": { "type": "string", "maxLength": 500 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nomorPermintaan", "ruangan", "dokterPeminta", "namaPasien", "noRm", "jenisKelamin", "umurTahun", "diagnosis", "kadarHb", "golonganDarah", "rhesus", "komponen", "jumlahDiminta", "jumlahTerpenuhi", "sifat", "status", "tanggalPermintaan", "catatan", "createdBy", "createdAt", "updatedAt"]
+    },
+    "CrossmatchRecord": {
+      "title": "Hasil Crossmatch",
+      "description": "Hasil uji silang serasi (compatibility testing) antara sampel pasien dan kantong darah donor.",
+      "type": "object",
+      "properties": {
+        "nomorCrossmatch": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "requestId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nomorPermintaan": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "namaPasien": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "noRm": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "tanggalLahirPasien": { "type": "string", "maxLength": 32 },
+        "nomorFormulir": { "type": "string", "maxLength": 64 },
+        "bagId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nomorKantong": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "komponen": { "type": "string", "enum": ["WB", "PRC", "PRC_LEUKO", "PCLR", "TC", "TC_APHERESIS", "TC_POOL", "FFP", "CRYO", "WE"] },
+        "golPasien": { "type": "string", "enum": ["A", "B", "AB", "O"] },
+        "rhPasien": { "type": "string", "enum": ["+", "-"] },
+        "golDonor": { "type": "string", "enum": ["A", "B", "AB", "O"] },
+        "rhDonor": { "type": "string", "enum": ["+", "-"] },
+        "metode": { "type": "string", "enum": ["gel_test", "tube_test"] },
+        "skriningAntibodi": { "type": "string", "enum": ["negatif", "positif", "belum"] },
+        "mayor": { "type": "string", "enum": ["-", "+1", "+2", "+3", "+4"] },
+        "minor": { "type": "string", "enum": ["-", "+1", "+2", "+3", "+4"] },
+        "autokontrol": { "type": "string", "enum": ["-", "+1", "+2", "+3", "+4"] },
+        "dctIat": { "type": "string", "enum": ["-", "+1", "+2", "+3", "+4"] },
+        "hasil": { "type": "string", "enum": ["cocok", "tidak_cocok", "konfirmasi", "dibatalkan"] },
+        "pemeriksa": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "verifikator": { "type": "string", "maxLength": 100 },
+        "tanggalUji": { "type": "string", "minLength": 8, "maxLength": 32 },
+        "jamMulaiCross": { "type": "string", "maxLength": 16 },
+        "jamSelesaiCross": { "type": "string", "maxLength": 16 },
+        "tanggalBatal": { "type": "string", "maxLength": 32 },
+        "jamBatal": { "type": "string", "maxLength": 16 },
+        "dibatalkanOleh": { "type": "string", "maxLength": 100 },
+        "alasanBatal": { "type": "string", "maxLength": 300 },
+        "catatan": { "type": "string", "maxLength": 500 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nomorCrossmatch", "requestId", "nomorPermintaan", "namaPasien", "noRm", "bagId", "nomorKantong", "komponen", "golPasien", "rhPasien", "golDonor", "rhDonor", "metode", "skriningAntibodi", "mayor", "minor", "autokontrol", "dctIat", "hasil", "pemeriksa", "verifikator", "tanggalUji", "catatan", "createdBy", "createdAt", "updatedAt"]
+    },
+    "BloodIssue": {
+      "title": "Pengeluaran Darah",
+      "description": "Berita acara penyerahan/distribusi kantong darah yang telah lolos crossmatch ke ruangan.",
+      "type": "object",
+      "properties": {
+        "nomorPengeluaran": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "requestId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nomorPermintaan": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "crossmatchId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bagId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nomorKantong": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "komponen": { "type": "string", "enum": ["WB", "PRC", "PRC_LEUKO", "PCLR", "TC", "TC_APHERESIS", "TC_POOL", "FFP", "CRYO", "WE"] },
+        "golonganDarah": { "type": "string", "enum": ["A", "B", "AB", "O"] },
+        "rhesus": { "type": "string", "enum": ["+", "-"] },
+        "namaPasien": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "noRm": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "tanggalLahirPasien": { "type": "string", "maxLength": 32 },
+        "nomorFormulir": { "type": "string", "maxLength": 64 },
+        "ruanganTujuan": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "pengambil": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "suhuTransport": { "type": "number" },
+        "kondisiVisual": { "type": "string", "enum": ["baik", "tidak_layak"] },
+        "petugasPengeluaran": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "tanggalKeluar": { "type": "string", "minLength": 8, "maxLength": 32 },
+        "jamKeluar": { "type": "string", "maxLength": 16 },
+        "catatan": { "type": "string", "maxLength": 500 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nomorPengeluaran", "requestId", "nomorPermintaan", "crossmatchId", "bagId", "nomorKantong", "komponen", "golonganDarah", "rhesus", "namaPasien", "noRm", "ruanganTujuan", "pengambil", "suhuTransport", "kondisiVisual", "petugasPengeluaran", "tanggalKeluar", "catatan", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ColdStorageLog": {
+      "title": "Log Suhu Penyimpanan",
+      "description": "Pencatatan pemantauan suhu blood bank refrigerator, freezer FFP, dan platelet agitator.",
+      "type": "object",
+      "properties": {
+        "namaAlat": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "jenisAlat": { "type": "string", "enum": ["blood_bank_refrigerator", "freezer_ffp", "platelet_agitator", "coolbox"] },
+        "suhuC": { "type": "number" },
+        "statusSuhu": { "type": "string", "enum": ["normal", "peringatan", "kritis"] },
+        "shift": { "type": "string", "enum": ["pagi", "sore", "malam"] },
+        "petugas": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "waktuCatat": { "type": "string", "minLength": 8, "maxLength": 32 },
+        "catatan": { "type": "string", "maxLength": 300 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["namaAlat", "jenisAlat", "suhuC", "statusSuhu", "shift", "petugas", "waktuCatat", "catatan", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Patient": {
+      "title": "Master Data Pasien",
+      "description": "Data induk pasien berdasarkan Nomor Rekam Medis (No. RM) beserta golongan darah, hasil skrining antibodi, dan catatan klinis transfusi.",
+      "type": "object",
+      "properties": {
+        "noRm": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "namaPasien": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "tanggalLahir": { "type": "string", "maxLength": 32 },
+        "jenisKelamin": { "type": "string", "enum": ["L", "P"] },
+        "golonganDarah": { "type": "string", "enum": ["A", "B", "AB", "O", "BELUM"] },
+        "rhesus": { "type": "string", "enum": ["+", "-", "BELUM"] },
+        "hasilScreeningAntibodi": { "type": "string", "enum": ["negatif", "positif", "belum"] },
+        "catatanScreening": { "type": "string", "maxLength": 500 },
+        "catatanKlinis": { "type": "string", "maxLength": 500 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["noRm", "namaPasien", "tanggalLahir", "jenisKelamin", "golonganDarah", "rhesus", "hasilScreeningAntibodi", "catatanScreening", "catatanKlinis", "createdBy", "createdAt", "updatedAt"]
+    },
+    "BloodComponentConfig": {
+      "title": "Master Data Komponen Darah",
+      "description": "Pengaturan masa simpan (hari), volume bawaan, lokasi simpan, serta matriks kompatibilitas golongan darah ABO per komponen.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "enum": ["WB", "PRC", "PRC_LEUKO", "PCLR", "TC", "TC_APHERESIS", "TC_POOL", "FFP", "CRYO", "WE"] },
+        "shortLabel": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "label": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "tempRange": { "type": "string", "maxLength": 32 },
+        "defaultVolume": { "type": "integer" },
+        "shelfLifeDays": { "type": "integer" },
+        "defaultStorage": { "type": "string", "maxLength": 80 },
+        "compatA": { "type": "array", "items": { "type": "string", "enum": ["A", "B", "AB", "O"] } },
+        "compatB": { "type": "array", "items": { "type": "string", "enum": ["A", "B", "AB", "O"] } },
+        "compatAB": { "type": "array", "items": { "type": "string", "enum": ["A", "B", "AB", "O"] } },
+        "compatO": { "type": "array", "items": { "type": "string", "enum": ["A", "B", "AB", "O"] } },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "shortLabel", "label", "tempRange", "defaultVolume", "shelfLifeDays", "defaultStorage", "compatA", "compatB", "compatAB", "compatO", "updatedBy", "updatedAt"]
+    },
+    "Ward": {
+      "title": "Master Ruangan / Instalasi",
+      "description": "Daftar nama ruangan atau instalasi rumah sakit yang dapat mengajukan permintaan darah.",
+      "type": "object",
+      "properties": {
+        "nama": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "kode": { "type": "string", "maxLength": 24 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nama", "kode", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Doctor": {
+      "title": "Master Dokter Penanggung Jawab",
+      "description": "Daftar nama dokter peminta / DPJP transfusi darah.",
+      "type": "object",
+      "properties": {
+        "nama": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "spesialis": { "type": "string", "maxLength": 80 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nama", "spesialis", "createdBy", "createdAt", "updatedAt"]
+    },
+    "BloodCancellation": {
+      "title": "Pembatalan & Pengembalian Darah",
+      "description": "Catatan pembatalan permintaan, crossmatch, atau kantong darah yang belum digunakan beserta tanggal, jam, pembatal, dan alasan.",
+      "type": "object",
+      "properties": {
+        "nomorPembatalan": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "sumberBatal": { "type": "string", "enum": ["crossmatch", "pengeluaran", "permintaan", "stok_terpesan"] },
+        "requestId": { "type": "string", "maxLength": 128 },
+        "nomorPermintaan": { "type": "string", "maxLength": 64 },
+        "crossmatchId": { "type": "string", "maxLength": 128 },
+        "issueId": { "type": "string", "maxLength": 128 },
+        "bagId": { "type": "string", "maxLength": 128 },
+        "nomorKantong": { "type": "string", "maxLength": 64 },
+        "komponen": { "type": "string", "enum": ["WB", "PRC", "PRC_LEUKO", "PCLR", "TC", "TC_APHERESIS", "TC_POOL", "FFP", "CRYO", "WE", ""] },
+        "golonganDarah": { "type": "string", "enum": ["A", "B", "AB", "O", "BELUM", ""] },
+        "rhesus": { "type": "string", "enum": ["+", "-", "BELUM", ""] },
+        "namaPasien": { "type": "string", "maxLength": 120 },
+        "noRm": { "type": "string", "maxLength": 40 },
+        "tanggalLahirPasien": { "type": "string", "maxLength": 32 },
+        "nomorFormulir": { "type": "string", "maxLength": 64 },
+        "ruangan": { "type": "string", "maxLength": 80 },
+        "tanggalBatal": { "type": "string", "minLength": 8, "maxLength": 32 },
+        "jamBatal": { "type": "string", "maxLength": 16 },
+        "dibatalkanOleh": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "alasanBatal": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "statusKembali": { "type": "string", "enum": ["tersedia", "karantina", "musnah", "tetap"] },
+        "petugasInput": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "catatan": { "type": "string", "maxLength": 500 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nomorPembatalan", "sumberBatal", "requestId", "nomorPermintaan", "crossmatchId", "issueId", "bagId", "nomorKantong", "komponen", "golonganDarah", "rhesus", "namaPasien", "noRm", "ruangan", "tanggalBatal", "jamBatal", "dibatalkanOleh", "alasanBatal", "statusKembali", "petugasInput", "catatan", "createdBy", "createdAt", "updatedAt"]
+    },
+    "AuthSetup": {
+      "title": "Status Inisialisasi Admin Pertama",
+      "description": "Dokumen penanda sekali-tulis agar akun User dan PIN pertama dapat menjadi admin secara aman tanpa duplikasi.",
+      "type": "object",
+      "properties": {
+        "claimed": { "type": "boolean" },
+        "adminUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["claimed", "adminUid", "createdAt"]
+    },
+    "PmiReferral": {
+      "title": "Pemeriksaan Rujukan PMI",
+      "description": "Pencatatan rujukan sampel incompatible, screening positif, identifikasi antibodi, atau Coombs test ke UTD PMI.",
+      "type": "object",
+      "properties": {
+        "nomorRujukan": { "type": "string", "maxLength": 64 },
+        "tanggalRujukan": { "type": "string", "maxLength": 32 },
+        "jamRujukan": { "type": "string", "maxLength": 16 },
+        "tujuanPmi": { "type": "string", "maxLength": 120 },
+        "noRm": { "type": "string", "maxLength": 40 },
+        "namaPasien": { "type": "string", "maxLength": 120 },
+        "golonganDarah": { "type": "string", "enum": ["A", "B", "AB", "O", "BELUM"] },
+        "rhesus": { "type": "string", "enum": ["+", "-", "BELUM"] },
+        "crossmatchId": { "type": "string", "maxLength": 128 },
+        "nomorKantong": { "type": "string", "maxLength": 64 },
+        "jenisPemeriksaan": { "type": "string", "enum": ["incompatible", "screening_positif", "identifikasi_antibodi", "coombs_test", "golongan_sulit", "lainnya"] },
+        "hasilRujukan": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["dikirim", "proses_pmi", "selesai", "dibatalkan"] },
+        "tanggalHasil": { "type": "string", "maxLength": 32 },
+        "petugasPengirim": { "type": "string", "maxLength": 100 },
+        "catatan": { "type": "string", "maxLength": 500 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nomorRujukan", "tanggalRujukan", "jamRujukan", "tujuanPmi", "noRm", "namaPasien", "golonganDarah", "rhesus", "crossmatchId", "nomorKantong", "jenisPemeriksaan", "hasilRujukan", "status", "tanggalHasil", "petugasPengirim", "catatan", "createdBy", "createdAt", "updatedAt"]
+    },
+    "TransfusionReaction": {
+      "title": "Laporan Reaksi Transfusi",
+      "description": "Pelaporan kejadian reaksi transfusi darah pasien beserta derajat keparahan dan hasil investigasi.",
+      "type": "object",
+      "properties": {
+        "nomorLaporan": { "type": "string", "maxLength": 64 },
+        "tanggalKejadian": { "type": "string", "maxLength": 32 },
+        "jamKejadian": { "type": "string", "maxLength": 16 },
+        "noRm": { "type": "string", "maxLength": 40 },
+        "namaPasien": { "type": "string", "maxLength": 120 },
+        "tanggalLahirPasien": { "type": "string", "maxLength": 32 },
+        "nomorFormulir": { "type": "string", "maxLength": 64 },
+        "ruangan": { "type": "string", "maxLength": 80 },
+        "nomorKantong": { "type": "string", "maxLength": 64 },
+        "komponen": { "type": "string", "maxLength": 32 },
+        "golonganDarah": { "type": "string", "maxLength": 12 },
+        "rhesus": { "type": "string", "maxLength": 12 },
+        "jenisReaksi": { "type": "string", "enum": ["alergi", "febril", "hemolitik_akut", "hemolitik_lambat", "trali", "taco", "anafilaksis", "lainnya"] },
+        "derajat": { "type": "string", "enum": ["ringan", "sedang", "berat"] },
+        "gejala": { "type": "string", "maxLength": 500 },
+        "tindakanAwal": { "type": "string", "maxLength": 500 },
+        "statusInvestigasi": { "type": "string", "enum": ["dilaporkan", "investigasi", "selesai"] },
+        "hasilInvestigasi": { "type": "string", "maxLength": 500 },
+        "pelapor": { "type": "string", "maxLength": 100 },
+        "catatan": { "type": "string", "maxLength": 500 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nomorLaporan", "tanggalKejadian", "jamKejadian", "noRm", "namaPasien", "ruangan", "nomorKantong", "komponen", "golonganDarah", "rhesus", "jenisReaksi", "derajat", "gejala", "tindakanAwal", "statusInvestigasi", "hasilInvestigasi", "pelapor", "catatan", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ReagentRequest": {
+      "title": "Permintaan Reagensia Sel Panel & T-Cell ABO",
+      "description": "Formulir permintaan dan penerimaan reagensia Sel Panel dan T-Cell ABO.",
+      "type": "object",
+      "properties": {
+        "nomorPermintaan": { "type": "string", "maxLength": 64 },
+        "tanggalPermintaan": { "type": "string", "maxLength": 32 },
+        "jamPermintaan": { "type": "string", "maxLength": 16 },
+        "jenisReagensia": { "type": "string", "enum": ["sel_panel", "tsell_abo", "keduanya"] },
+        "jumlahSelPanel": { "type": "integer" },
+        "jumlahTsellAbo": { "type": "integer" },
+        "satuan": { "type": "string", "maxLength": 32 },
+        "tujuanPmi": { "type": "string", "maxLength": 120 },
+        "peminta": { "type": "string", "maxLength": 100 },
+        "sifat": { "type": "string", "enum": ["cito", "urgent", "rutin"] },
+        "status": { "type": "string", "enum": ["diajukan", "diproses", "diterima", "dibatalkan"] },
+        "tanggalTerima": { "type": "string", "maxLength": 32 },
+        "lotReagensia": { "type": "string", "maxLength": 100 },
+        "catatan": { "type": "string", "maxLength": 500 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nomorPermintaan", "tanggalPermintaan", "jamPermintaan", "jenisReagensia", "jumlahSelPanel", "jumlahTsellAbo", "satuan", "tujuanPmi", "peminta", "sifat", "status", "tanggalTerima", "lotReagensia", "catatan", "createdBy", "createdAt", "updatedAt"]
+    },
+    "LabAttachment": {
+      "title": "Lampiran Foto Hasil Lab",
+      "description": "Foto terkompresi hasil crossmatch, golongan darah, screening, incompatible, dan Coombs test yang terintegrasi dengan No. RM.",
+      "type": "object",
+      "properties": {
+        "ownerType": { "type": "string", "enum": ["crossmatch", "patient"] },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "noRm": { "type": "string", "maxLength": 40 },
+        "namaPasien": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "enum": ["foto_cross", "foto_golongan", "foto_screening", "hasil_incompatible", "hasil_coombs"] },
+        "fileName": { "type": "string", "maxLength": 140 },
+        "mimeType": { "type": "string", "enum": ["image/jpeg", "image/png", "image/webp"] },
+        "sizeBytes": { "type": "integer" },
+        "dataUrl": { "type": "string", "maxLength": 700000 },
+        "keterangan": { "type": "string", "maxLength": 300 },
+        "uploadedBy": { "type": "string", "maxLength": 100 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerType", "ownerId", "noRm", "namaPasien", "category", "fileName", "mimeType", "sizeBytes", "dataUrl", "keterangan", "uploadedBy", "createdBy", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/app_config/{docId}": {
+      "schema": { "$ref": "#/entities/AuthSetup" },
+      "description": "Konfigurasi sistem sekali-tulis untuk penguncian klaim admin pertama."
+    },
+    "/staff/{uid}": {
+      "schema": { "$ref": "#/entities/StaffProfile" },
+      "description": "Profil dan peran akses petugas UTDRS RS Tiara Bekasi."
+    },
+    "/pmi_receipts/{receiptId}": {
+      "schema": { "$ref": "#/entities/PmiReceipt" },
+      "description": "Catatan penerimaan BAST stok darah dari UTD PMI."
+    },
+    "/blood_bags/{bagId}": {
+      "schema": { "$ref": "#/entities/BloodBag" },
+      "description": "Inventaris kantong darah individual dan status siklus hidupnya."
+    },
+    "/blood_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/BloodRequest" },
+      "description": "Permintaan darah dari ruangan atau instalasi rumah sakit."
+    },
+    "/crossmatches/{crossmatchId}": {
+      "schema": { "$ref": "#/entities/CrossmatchRecord" },
+      "description": "Hasil uji silang serasi (crossmatch) pasien terhadap kantong donor."
+    },
+    "/blood_issues/{issueId}": {
+      "schema": { "$ref": "#/entities/BloodIssue" },
+      "description": "Catatan pengeluaran dan distribusi darah ke ruangan."
+    },
+    "/blood_cancellations/{cancelId}": {
+      "schema": { "$ref": "#/entities/BloodCancellation" },
+      "description": "Riwayat pembatalan dan pengembalian darah yang belum digunakan."
+    },
+    "/cold_storage_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ColdStorageLog" },
+      "description": "Log pemantauan suhu kulkas darah, freezer, dan agitator."
+    },
+    "/patients/{patientId}": {
+      "schema": { "$ref": "#/entities/Patient" },
+      "description": "Master data pasien terindeks berdasarkan Nomor Rekam Medis (No. RM)."
+    },
+    "/blood_components/{componentCode}": {
+      "schema": { "$ref": "#/entities/BloodComponentConfig" },
+      "description": "Master data komponen darah beserta masa simpan dan aturan kompatibilitas golongan darah."
+    },
+    "/wards/{wardId}": {
+      "schema": { "$ref": "#/entities/Ward" },
+      "description": "Master daftar nama ruangan atau instalasi rumah sakit."
+    },
+    "/doctors/{doctorId}": {
+      "schema": { "$ref": "#/entities/Doctor" },
+      "description": "Master daftar nama dokter penanggung jawab / peminta darah."
+    },
+    "/pmi_referrals/{referralId}": {
+      "schema": { "$ref": "#/entities/PmiReferral" },
+      "description": "Pemeriksaan rujukan dan incompatible ke UTD PMI."
+    },
+    "/transfusion_reactions/{reactionId}": {
+      "schema": { "$ref": "#/entities/TransfusionReaction" },
+      "description": "Pelaporan kejadian reaksi transfusi darah pasien."
+    },
+    "/reagent_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/ReagentRequest" },
+      "description": "Permintaan reagensia Sel Panel dan T-Cell ABO."
+    },
+    "/lab_attachments/{attachmentId}": {
+      "schema": { "$ref": "#/entities/LabAttachment" },
+      "description": "Lampiran foto hasil crossmatch, golongan, screening, incompatible, dan Coombs test."
+    }
+  }
+}
